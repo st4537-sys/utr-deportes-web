@@ -4,16 +4,17 @@ import { apiFetch } from '../services/api';
 export default function Inventario() {
   const [items, setItems] = useState([]);
   const [deportes, setDeportes] = useState([]);
+  const [busqueda, setBusqueda] = useState('');
   const [filtroDeporte, setFiltroDeporte] = useState('');
   const [soloDisponibles, setSoloDisponibles] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  // Estado para Pantalla B2 (Modal Solicitar Préstamo)
+  // Vista de solicitud (dos columnas como en Figma)
   const [selectedItem, setSelectedItem] = useState(null);
   const [loanForm, setLoanForm] = useState({ cantidad: 1, canchaOActividad: '' });
   const [submitting, setSubmitting] = useState(false);
-  const [modalError, setModalError] = useState('');
+  const [formError, setFormError] = useState('');
 
   const cargarInventario = async () => {
     setLoading(true);
@@ -22,7 +23,6 @@ export default function Inventario() {
       const params = new URLSearchParams();
       if (filtroDeporte) params.append('deporte', filtroDeporte);
       if (soloDisponibles) params.append('disponible', 'true');
-
       const query = params.toString() ? `?${params.toString()}` : '';
       const data = await apiFetch(`/api/sports/items${query}`);
       setItems(Array.isArray(data) ? data : data.items || []);
@@ -43,10 +43,20 @@ export default function Inventario() {
     cargarInventario();
   }, [filtroDeporte, soloDisponibles]);
 
+  const itemsFiltrados = items.filter((item) => {
+    if (!busqueda.trim()) return true;
+    const q = busqueda.toLowerCase();
+    return (
+      item.nombre?.toLowerCase().includes(q) ||
+      item.codigo?.toLowerCase().includes(q) ||
+      item.deporte?.toLowerCase().includes(q)
+    );
+  });
+
   const handleSelect = (item) => {
     setSelectedItem(item);
     setLoanForm({ cantidad: 1, canchaOActividad: '' });
-    setModalError('');
+    setFormError('');
   };
 
   const handleChange = (e) => {
@@ -55,15 +65,15 @@ export default function Inventario() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setModalError('');
+    setFormError('');
 
     const cantidadNum = Number(loanForm.cantidad);
     if (!cantidadNum || cantidadNum < 1 || cantidadNum > selectedItem.disponibles) {
-      setModalError(`La cantidad debe estar entre 1 y ${selectedItem.disponibles}.`);
+      setFormError(`Solicita entre 1 y ${selectedItem.disponibles} unidades.`);
       return;
     }
     if (!loanForm.canchaOActividad.trim()) {
-      setModalError('Indica la cancha o actividad deportiva.');
+      setFormError('Indica la cancha o actividad donde usarás el material.');
       return;
     }
 
@@ -77,105 +87,196 @@ export default function Inventario() {
           canchaOActividad: loanForm.canchaOActividad.trim(),
         },
       });
-      alert('Préstamo solicitado correctamente.');
       setSelectedItem(null);
       cargarInventario();
     } catch (err) {
-      setModalError(err.message);
+      setFormError(err.message);
     } finally {
       setSubmitting(false);
     }
   };
 
-  return (
-    <div className="container">
-      <h2>Inventario de Material Deportivo</h2>
+  if (selectedItem) {
+    const totalUnidades = selectedItem.cantidadTotal ?? selectedItem.total ?? selectedItem.disponibles;
 
-      {/* Filtros B1 */}
-      <div className="filters-bar card">
-        <select value={filtroDeporte} onChange={(e) => setFiltroDeporte(e.target.value)}>
-          <option value="">Todas las disciplinas</option>
-          {deportes.map((dep, idx) => (
-            <option key={idx} value={dep}>
-              {dep}
-            </option>
-          ))}
-        </select>
+    return (
+      <main className="workspace-container">
+        <span className="breadcrumb-link" onClick={() => setSelectedItem(null)}>
+          Inventario / Solicitar préstamo
+        </span>
+        <h1 className="page-title">Que empiece el juego.</h1>
+        <p className="page-subtitle">
+          Elige la cantidad y cuéntanos dónde lo utilizarás.
+        </p>
 
-        <label className="checkbox-label">
-          <input
-            type="checkbox"
-            checked={soloDisponibles}
-            onChange={(e) => setSoloDisponibles(e.target.checked)}
-          />
-          Solo disponibles
-        </label>
-      </div>
+        <div className="two-col-form-layout">
+          <section className="form-white-card">
+            <h2 className="form-item-heading">{selectedItem.nombre}</h2>
+            <p className="form-item-submeta">
+              {selectedItem.codigo} · {selectedItem.deporte} · Estado:{' '}
+              {selectedItem.estadoFisico ? selectedItem.estadoFisico.charAt(0) + selectedItem.estadoFisico.slice(1).toLowerCase() : 'Bueno'}
+            </p>
 
-      {error && <div className="alert-error">{error}</div>}
-      {loading ? (
-        <p>Cargando material deportivo...</p>
-      ) : (
-        <div className="grid-cards">
-          {items.map((item) => (
-            <div key={item.id} className="card item-card">
-              <span className="badge">{item.codigo}</span>
-              <h3>{item.nombre}</h3>
-              <p><strong>Disciplina:</strong> {item.deporte}</p>
-              <p><strong>Estado:</strong> {item.estadoFisico}</p>
-              <p><strong>Disponibles:</strong> {item.disponibles}</p>
-              <button
-                className="btn-primary"
-                disabled={item.disponibles <= 0}
-                onClick={() => handleSelect(item)}
-              >
-                {item.disponibles > 0 ? 'Solicitar Préstamo' : 'Sin Stock'}
-              </button>
+            <div className="stock-pill-banner">
+              {selectedItem.disponibles} unidades disponibles
             </div>
-          ))}
-        </div>
-      )}
 
-      {/* Modal B2 — Solicitar Préstamo Deportivo */}
-      {selectedItem && (
-        <div className="modal-backdrop">
-          <div className="card modal-box">
-            <h3>Solicitar: {selectedItem.nombre}</h3>
-            <p>Disponibles actualmente: <strong>{selectedItem.disponibles}</strong></p>
-            {modalError && <div className="alert-error">{modalError}</div>}
+            {formError && <div className="error-banner">{formError}</div>}
 
             <form onSubmit={handleSubmit}>
-              <label>Cantidad a solicitar</label>
-              <input
-                type="number"
-                name="cantidad"
-                min="1"
-                max={selectedItem.disponibles}
-                value={loanForm.cantidad}
-                onChange={handleChange}
-              />
+              <div className="field-group">
+                <label className="field-label">Cantidad</label>
+                <input
+                  type="number"
+                  name="cantidad"
+                  min="1"
+                  max={selectedItem.disponibles}
+                  className="field-input"
+                  value={loanForm.cantidad}
+                  onChange={handleChange}
+                />
+                <p className="field-hint">
+                  Solicita entre 1 y {selectedItem.disponibles} unidades.
+                </p>
+              </div>
 
-              <label>Cancha o Actividad</label>
-              <input
-                type="text"
-                name="canchaOActividad"
-                placeholder="Ej. Cancha 2 - Torneo"
-                value={loanForm.canchaOActividad}
-                onChange={handleChange}
-              />
+              <div className="field-group">
+                <label className="field-label">Cancha o actividad</label>
+                <input
+                  type="text"
+                  name="canchaOActividad"
+                  className="field-input"
+                  placeholder="Ej. Cancha 2 - Torneo"
+                  value={loanForm.canchaOActividad}
+                  onChange={handleChange}
+                />
+                <p className="field-hint">Indica dónde usarás el material.</p>
+              </div>
 
-              <div className="modal-actions">
-                <button type="button" className="btn-secondary" onClick={() => setSelectedItem(null)}>
-                  Cancelar
+              <div className="form-actions-stack">
+                <button type="submit" className="btn-cancha-primary" disabled={submitting}>
+                  {submitting ? 'Confirmando...' : 'Confirmar préstamo'}
                 </button>
-                <button type="submit" className="btn-primary" disabled={submitting}>
-                  {submitting ? 'Enviando...' : 'Confirmar Préstamo'}
+                <button
+                  type="button"
+                  className="btn-cancha-soft"
+                  onClick={() => setSelectedItem(null)}
+                >
+                  Cancelar
                 </button>
               </div>
             </form>
-          </div>
+          </section>
+
+          <aside className="cream-tip-card">
+            <h3 className="cream-tip-title">Juega y cuida.</h3>
+            <p className="cream-tip-text">Tu préstamo quedará activo al confirmar.</p>
+            <p className="cream-tip-text">
+              Recoge el material en coordinación deportiva y devuélvelo al terminar tu actividad.
+            </p>
+            <div className="cream-tip-footer">UTR · COORDINACIÓN DEPORTIVA</div>
+          </aside>
+        </div>
+      </main>
+    );
+  }
+
+  return (
+    <main className="workspace-container">
+      <h1 className="page-title">Todo listo para salir a la cancha.</h1>
+      <p className="page-subtitle">Explora y solicita material deportivo de la UTR.</p>
+
+      <div className="catalog-toolbar">
+        <div className="search-box-wrap">
+          <input
+            type="text"
+            className="search-input"
+            placeholder="Buscar por nombre o código..."
+            value={busqueda}
+            onChange={(e) => setBusqueda(e.target.value)}
+          />
+        </div>
+
+        <div className="chips-group">
+          <button
+            type="button"
+            className={`chip-btn ${filtroDeporte === '' ? 'active' : ''}`}
+            onClick={() => setFiltroDeporte('')}
+          >
+            Todos
+          </button>
+          {deportes.map((dep, idx) => (
+            <button
+              key={idx}
+              type="button"
+              className={`chip-btn ${filtroDeporte === dep ? 'active' : ''}`}
+              onClick={() => setFiltroDeporte(dep)}
+            >
+              {dep}
+            </button>
+          ))}
+        </div>
+
+        <button
+          type="button"
+          className={`toggle-available-btn ${soloDisponibles ? 'active' : ''}`}
+          onClick={() => setSoloDisponibles((prev) => !prev)}
+        >
+          Solo disponibles
+        </button>
+      </div>
+
+      <p className="meta-counter">
+        {itemsFiltrados.length} artículos · Selecciona el material que necesitas
+      </p>
+
+      {error && <div className="error-banner">{error}</div>}
+
+      {loading ? (
+        <p className="page-subtitle">Cargando inventario...</p>
+      ) : (
+        <div className="inventory-grid">
+          {itemsFiltrados.map((item) => {
+            const total = item.cantidadTotal ?? item.total;
+            const stockText = total
+              ? `${item.disponibles} de ${total} disponibles`
+              : `${item.disponibles} disponibles`;
+            const estadoLower = item.estadoFisico
+              ? item.estadoFisico.toLowerCase()
+              : 'bueno';
+
+            return (
+              <article key={item.id} className="sport-card">
+                <div>
+                  <div className="sport-card-top">
+                    <span className="sport-category">{item.deporte?.toUpperCase()}</span>
+                    <span className="sport-code">{item.codigo}</span>
+                  </div>
+                  <h3 className="sport-name">{item.nombre}</h3>
+                  <p className="sport-condition">Estado físico: {estadoLower}</p>
+                </div>
+
+                <div className="sport-card-bottom">
+                  <span className="stock-label">{stockText}</span>
+                  {item.disponibles > 0 ? (
+                    <button
+                      type="button"
+                      className="btn-solicitar"
+                      onClick={() => handleSelect(item)}
+                    >
+                      Solicitar
+                    </button>
+                  ) : (
+                    <button type="button" className="btn-sin-stock" disabled>
+                      Sin stock
+                    </button>
+                  )}
+                </div>
+              </article>
+            );
+          })}
         </div>
       )}
-    </div>
+    </main>
   );
 }
